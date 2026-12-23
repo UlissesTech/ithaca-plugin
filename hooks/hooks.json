@@ -13,7 +13,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|mcp__.*",
+        "matcher": "Bash|ExitWorktree|mcp__.*",
         "hooks": [
           {
             "type": "command",

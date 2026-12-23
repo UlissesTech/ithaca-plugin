@@ -95,9 +95,9 @@ t allow 'git push origin HEAD 2>&1 | tail -3'
 t ask:push-base 'git push origin main'
 t ask:push-base 'git push origin HEAD:main'
 t ask:push-base 'git push origin feature:refs/heads/main'
-t ask:force-push 'git push --force-with-lease'
-t ask:force-push 'git push -uf origin feature'
-t ask:force-push 'git push origin +feature'
+t deny:force-push 'git push --force-with-lease'
+t deny:force-push 'git push -uf origin feature'
+t deny:force-push 'git push origin +feature'
 t ask:delete-branch 'git push origin :feature'
 t ask:delete-branch 'git push --delete origin feature'
 t ask:push-base "git -C $other push"
@@ -149,7 +149,98 @@ m ask:pr-ready mcp__github__update_pull_request '{"pullNumber":3,"draft":false}'
 m allow mcp__other__search '{"q":"merge"}'
 
 # A question never hides a refusal in the same command
-t deny:pr-draft 'git push --force && gh pr create --fill'
+t deny:pr-draft 'git push origin main && gh pr create --fill'
+
+# Skipping hooks and going past branch rules
+t deny:skip-hooks 'git commit --no-verify -m x'
+t deny:skip-hooks 'git commit -nm x'
+t deny:skip-hooks 'git -c core.hooksPath=/dev/null commit -m x'
+t deny:skip-hooks 'git push --no-verify'
+t deny:merge-bypass 'gh pr merge 3 --squash --admin'
+t deny:merge-bypass 'az repos pr update --id 3 --status completed --bypass-policy true'
+t deny:attribution 'gh pr merge 3 --squash --body "Co-authored-by: X"'
+t deny:force-push 'gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=1 -F force=true'
+
+# Files that hold secrets
+echo x >"$repo/.env"; echo x >"$repo/.env.example"; echo x >"$repo/server.key"
+t deny:secret-file 'git add .env && git commit -m x'
+t deny:secret-file 'git add -A && git commit -m x'
+t allow 'git add .env.example && git commit -m x'
+git -C "$repo" add server.key
+t deny:secret-file 'git commit -m x'
+git -C "$repo" rm -q --cached server.key
+rm "$repo/.env" "$repo/.env.example" "$repo/server.key"
+printf 'k = "AKIA%s"\n' ABCDEFGHIJKLMNOP >"$repo/new.txt"
+t deny:secret 'git add new.txt && git commit -m x'
+rm "$repo/new.txt"
+
+# Inside $( )
+t ask:merge 'out=$(gh pr merge 3)'
+t ask:merge 'echo "done: $(gh pr merge 3)"'
+t allow "echo '\$(gh pr merge 3)'"
+t allow 'echo $((1 + 2))'
+
+# Clouds and remote machines
+t allow 'aws --profile dev ec2 describe-instances'
+t ask:deploy 'aws --profile dev ec2 terminate-instances --instance-ids i-1'
+t allow 'aws s3 cp s3://b/k .'
+t ask:deploy 'aws s3 cp k s3://b/k'
+t ask:read-secret 'aws secretsmanager get-secret-value --secret-id x'
+t allow 'TOKEN=$(aws secretsmanager get-secret-value --secret-id x) ./run'
+t allow 'az group list -o table'
+t ask:deploy 'az group delete --name x --yes'
+t allow 'az aks get-credentials -n x -g y'
+t allow 'az rest --method get --url https://example.com'
+t ask:deploy 'az rest --method PUT --url https://example.com'
+t ask:read-secret 'az keyvault secret show --name x --vault-name y'
+t allow 'az repos pr list'
+t allow 'gcloud compute instances describe x --zone y'
+t ask:deploy 'gcloud compute instances delete x --zone y'
+t ask:read-secret 'op read op://v/i/f'
+t allow 'curl -H "Authorization: Bearer $(op read op://v/i/f)" https://example.com'
+t allow 'kubectl get secrets'
+t ask:read-secret 'kubectl get secret x -o yaml'
+t ask:deploy 'ssh -p 22 host "sudo systemctl restart app"'
+t allow 'ssh host uptime'
+t allow 'systemctl --user restart x'
+t allow 'terragrunt plan'
+t allow 'terraform state list'
+t ask:deploy 'terraform state rm x'
+
+# Worktrees
+git -C "$repo" worktree add -q "$repo/.claude/worktrees/clean" -b clean
+git -C "$repo" worktree add -q "$repo/.claude/worktrees/dirty" -b dirty
+echo x >"$repo/.claude/worktrees/dirty/new.txt"
+t allow 'git worktree remove .claude/worktrees/clean'
+t deny:dirty-worktree 'git worktree remove --force .claude/worktrees/dirty'
+t deny:dirty-worktree 'git worktree remove -f dirty'
+t deny:dirty-worktree 'rm -rf .claude/worktrees/dirty/'
+t deny:dirty-worktree 'rm -rf .claude/worktrees/*'
+t deny:dirty-worktree 'rm -rf .claude'
+t allow 'rm -rf .claude/worktrees/clean'
+t allow 'rm -f .claude/worktrees/dirty/new.txt'
+main="$repo"
+repo="$main/.claude/worktrees/dirty"
+m deny:dirty-worktree ExitWorktree '{"action":"remove","discard_changes":true}'
+m allow ExitWorktree '{"action":"keep"}'
+repo="$main/.claude/worktrees/clean"
+m allow ExitWorktree '{"action":"remove"}'
+repo="$main"
+
+# Settings of a repository
+git -C "$repo" config ithaca.pr ask
+t ask:pr-create 'gh pr create -d -t x -b y'
+t deny:pr-draft 'gh pr create -t x -b y'
+git -C "$repo" config --unset ithaca.pr
+git -C "$repo" config ithaca.modelNames true
+t allow 'gh pr create -d -t "Try Claude Opus" -b y'
+t deny:attribution 'gh pr create -d -t x -b "Generated with [Claude Code](x)"'
+git -C "$repo" config --unset ithaca.modelNames
+git -C "$repo" config ithaca.approvedMerge true
+t allow 'gh pr merge 3 --squash'
+t deny:merge-bypass 'gh pr merge 3 --admin'
+t ask:push-base 'git push origin main'
+git -C "$repo" config --unset ithaca.approvedMerge
 
 # Reviewer
 git -C "$repo" config ithaca.reviewer someone

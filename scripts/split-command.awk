@@ -1,5 +1,6 @@
 # Splits a shell command into simple commands. Prints one word per line, a line
-# holding \036 after each command, and \035 for a newline inside a word.
+# holding \036 after each command, and \035 for a newline inside a word. The
+# inside of each $( ) follows at the end, one per line, after a leading \034.
 # It reads enough shell to tell a command from quoted text and heredoc bodies;
 # it is not a full parser.
 
@@ -41,6 +42,7 @@ END {
     }
   }
   endcmd()
+  for (i = 1; i <= subs; i++) { gsub(/\n/, "\035", inside[i]); print "\034" inside[i] }
 }
 
 function flush() {
@@ -96,6 +98,8 @@ function substitution(p,   depth, ch, start, q, save) {
     p++
   }
   word = word substr(src, start, p - start)
+  # $(( )) is arithmetic.
+  if (substr(src, start + 2, 1) != "(") inside[++subs] = substr(src, start + 2, p - start - 3)
   return p
 }
 
