@@ -1,0 +1,28 @@
+{
+  "name": "ithaca",
+  "displayName": "Ithaca",
+  "description": "House rules for coding sessions: draft pull requests or none, no attribution lines, and no merge, force-push or deploy without the developer's approval. Adds a convention for ticket boards kept in .scratch/.",
+  "version": "0.1.0",
+  "author": {
+    "name": "UlissesTech",
+    "url": "https://github.com/UlissesTech"
+  },
+  "homepage": "https://github.com/UlissesTech/ithaca-plugin",
+  "repository": "https://github.com/UlissesTech/ithaca-plugin",
+  "license": "MIT",
+  "keywords": ["pull-requests", "guardrails", "hooks", "tickets"],
+  "userConfig": {
+    "pr_mode": {
+      "type": "string",
+      "title": "Pull request mode",
+      "description": "draft: pull requests must be drafts. push: branches are pushed, no pull request. none: nothing is pushed. A repository overrides it with: git config ithaca.pr <mode>",
+      "default": "draft"
+    },
+    "reviewer": {
+      "type": "string",
+      "title": "Reviewer",
+      "description": "Login every new pull request must request a review from. Leave empty for no check. A repository overrides it with: git config ithaca.reviewer <login>",
+      "default": ""
+    }
+  }
+}

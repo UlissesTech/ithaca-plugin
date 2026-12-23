@@ -1,0 +1,51 @@
+# GitHub's own runners on purpose: a public repository runs code from forks,
+# which must never reach a self-hosted runner.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Nothing private in a public repository
+        env:
+          DENY_NAMES: ${{ secrets.DENY_NAMES }}
+        run: tests/public-check.sh
+      - name: shellcheck
+        run: shellcheck -x scripts/*.sh tests/*.sh .githooks/*
+      - name: Guard tests
+        run: tests/run.sh
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.357
+      - name: Validate against the plugin directory's checks
+        run: claude plugin validate . --profile directory --strict
+      - name: Install from a local marketplace
+        run: tests/install.sh
+
+  macos:
+    # bash 3.2 and BSD tools, as on a Mac. Only while the repository is public:
+    # these runners cost ten times the minutes in a private one.
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Guard tests
+        run: /bin/bash tests/run.sh

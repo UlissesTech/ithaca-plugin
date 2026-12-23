@@ -1,0 +1,15 @@
+{
+  "name": "ulissestech",
+  "description": "Claude Code plugins by UlissesTech",
+  "owner": {
+    "name": "UlissesTech",
+    "url": "https://github.com/UlissesTech"
+  },
+  "plugins": [
+    {
+      "name": "ithaca",
+      "source": "./",
+      "description": "House rules for coding sessions: draft pull requests, no attribution lines, no merge or deploy without approval."
+    }
+  ]
+}
