@@ -19,15 +19,27 @@ dirname "$(git rev-parse --path-format=absolute --git-common-dir)"
 .scratch/
   answers.md                 what the developer decided, for every board here
   <board>/
-    board.md                 why this work exists and what is left
+    board.md                 what a new thread reads first
     issues/<NN>-<slug>.md    one file per ticket
-    batches/<name>.md        tickets that one end-to-end test proves together
 ```
 
 - `<board>` is the issue key in lower case (`abc-123`), or a short slug when there is none.
 - `.scratch/` is never committed. If `git check-ignore -q .scratch/x` fails, add `.scratch/` to `.git/info/exclude` in the main checkout. Leave the repository's own `.gitignore` alone.
 - Work across repositories is one board per repository, under the same name.
-- If the board exists, add to it: numbering goes on from its highest ticket.
+- If the board exists, add to it: numbering goes on from its highest ticket, and no ticket is renumbered.
+
+## board.md
+
+The goal, what has to be true for the work to be done, the decisions taken and why, and a table of the tickets with their status. Then one short section per batch, the tickets that a single test on the deployed environment proves together:
+
+```markdown
+## Batch: dev-pipeline
+
+Tickets: 01, 02, 04
+
+- Push a tag → the pipeline runs green
+- Open /health on dev → 200 with the new build
+```
 
 ## A ticket
 
@@ -44,41 +56,37 @@ dirname "$(git rev-parse --path-format=absolute --git-common-dir)"
 
 **Owner:** me
 
-**Tested in:** <batch>
+**Status:** ready
 
-**Status:** ready-for-agent
+- [ ] The button downloads the filtered rows. Check: `test_export`, and by hand on /reports
 
-- [ ] Something a reader can check without asking
-
-## Test plan
-
-- <step on the deployed environment> → <what proves it>
-
-## Answers
-
-- <date> <question>: <answer>
+**Deployed:**
 ```
 
-- **Blocked by:** ticket numbers, `<repo>:<NN>` for another repository's board, or `None (can start immediately)`.
-- **Owner:** `me` marks work only the developer can do. Leave the line out otherwise, and never start such a ticket on your own.
-- **Parent** and **Tested in:** leave the line out when there is none.
-- **Status:** `ready-for-agent`, `in-progress`, `in-review` (its pull request is open), `resolved` or `dropped`. Add the reason after `dropped`.
+- **Criteria:** each says how it is checked: a test, a command, or a step by hand. Where there is no test suite, name the real command.
+- **Blocked by:** ticket numbers, `<repo>:<NN>` for another repository's board, or `None`. A blocker you can't find counts as open.
+- **Owner:** `me` marks the developer's own ticket. Start it only when they name it. Leave the line out otherwise.
+- **Parent:** leave the line out when there is no issue key.
+- **Status:** `ready`, `in-progress`, `in-review` (its pull request is open), `merged`, `done` or `dropped`.
+- **Deployed:** `ok <date>`, or `red <date>` with a note. Written when the developer says so.
 
-A ticket is one change a reviewer can read in one sitting, with criteria that can be checked.
+A ticket is one change in one repository. A dropped ticket stays in its place with the reason, and no longer blocks anything.
 
 ## Working a ticket
 
-1. Read the ticket, `board.md` and `.scratch/answers.md`. Start only when every blocker is `resolved`.
+1. Read the ticket, `board.md` and `.scratch/answers.md`. Start only when nothing blocks it: a blocker is over once it is `merged`, `done` or `dropped`, unless the ticket says it needs the deploy.
 2. Set `in-progress` and add `**Branch:** <branch>`, so no other thread takes it.
 3. Tick each criterion when you have seen it hold, not when the code is written.
-4. When the pull request opens, set `in-review` and add `**PR:** <url>`.
-5. Set `resolved` once it is merged and its test plan passed where it runs. A merged ticket that was never tested stays `in-review`.
+4. When the pull request opens, set `in-review` and add `**PR:** <url>`. When it merges, set `merged`.
+5. Set `done` only with `**Deployed:** ok`. After `red`, write a fix ticket or propose a new scope. Work with nothing to merge is `done` on the developer's word, with the reason.
 
 Read a file again just before you change it, since another thread may have written to it. Change only the lines that are yours.
 
+The scope is the developer's. When a ticket turns out wrong, show what you would add, change, split or drop, and change the files once they agree.
+
 ## Answers
 
-When the developer decides something, write it under the ticket's `## Answers`. If it holds beyond that ticket, add it to `.scratch/answers.md` too, dated, with the ticket it came from. Look there before asking: a question is asked once.
+When the developer decides something, add it to `.scratch/answers.md` in their exact words, with the date and the ticket. Look there before asking: a question is asked once.
 
 Never write a secret's value in any of these files. Write where it is kept.
 

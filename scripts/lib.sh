@@ -57,6 +57,12 @@ has_ticket_number() {
   grep -qiE '(^|[^[:alnum:]_])tickets?[[:space:]]*[-#:]?[[:space:]]*(no\.?[[:space:]]*)?[0-9]{1,3}([^[:alnum:]]|$)'
 }
 
+# Paths, one per line. Examples such as .env.example are fine.
+has_secret_file() {
+  grep -iE '(^|/)(\.env(\.[^/]*)?|[^/]*\.(pem|key|pfx|p12|jks|keystore)|id_(rsa|dsa|ecdsa|ed25519)|credentials(\.json)?|\.netrc|\.pgpass|\.npmrc|[^/]*\.tfstate(\.backup)?)$' |
+    grep -qviE '\.(example|sample|template|dist)$'
+}
+
 has_secret() {
   grep -qE -e '-----BEGIN [A-Z ]*PRIVATE KEY' \
     -e '(^|[^A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,})' \
