@@ -6,6 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,9 +39,9 @@ jobs:
         run: tests/install.sh
 
   macos:
-    # bash 3.2 and BSD tools, as on a Mac. Only while the repository is public:
-    # these runners cost ten times the minutes in a private one.
-    if: ${{ !github.event.repository.private }}
+    # bash 3.2 and BSD tools, as on a Mac. Only when CI is started by hand,
+    # until every Linux box has moved.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
