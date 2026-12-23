@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Checks what is staged, not the working tree. Enable once per clone:
+#   git config core.hooksPath .githooks
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+tree="$(mktemp -d)"
+trap 'rm -rf "$tree"' EXIT
+git checkout-index -a --prefix="$tree/"
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+if ! "$root/tests/public-check.sh" "$tree"; then
+  echo "pre-commit: commit refused" >&2
+  exit 1
+fi
+if command -v shellcheck >/dev/null; then
+  (cd "$tree" && shellcheck -x scripts/*.sh tests/*.sh .githooks/*)
+fi
