@@ -140,6 +140,67 @@ t deny:attribution 'az repos pr create --draft --title x --description "one" "Co
 t ask:merge 'az repos pr update --id 3 --status completed'
 t ask:merge 'az repos pr update --id 3 --auto-complete true'
 
+# GitLab
+t deny:pr-draft 'glab mr create --fill --yes'
+t allow 'glab mr create --draft -t "Add export" -d "Adds it." -b main --yes'
+t allow 'glab mr create -t "Draft: add export" -d x'
+t deny:pr-draft 'glab mr create -t x -d "Draft: no"'
+t deny:pr-draft "glab -R g/p mr new --title x --description y"
+t deny:attribution 'glab mr create --draft -t x --description-file bad.md'
+t deny:attribution 'glab mr create --draft -t x -d "Co-authored-by: X"'
+t deny:ticket-number 'glab mr update 3 -t "Ticket 05"'
+t deny:attribution 'glab mr note 3 -m "Generated with Claude"'
+t deny:pr-mode "cd $other && glab mr create --draft --fill"
+t ask:merge 'glab mr merge 3 --squash -d --yes'
+t ask:merge 'glab mr accept 3'
+t deny:attribution 'glab mr merge 3 --squash --squash-message "Co-authored-by: X"'
+t ask:merge 'glab mr create --draft -t x -d y --auto-merge'
+t ask:pr-ready 'glab mr update 3 --ready'
+t ask:pr-ready 'glab mr update 3 -r'
+t allow 'glab mr view 3'
+t allow 'glab mr create --draft -t x -d y -m 12'
+t ask:merge 'glab api -X PUT projects/1/merge_requests/3/merge'
+t deny:pr-draft 'glab api projects/1/merge_requests -f title=x -f source_branch=feature'
+t allow 'glab api projects/1/merge_requests -f "title=Draft: x" -f source_branch=feature'
+t allow 'glab api projects/1/merge_requests'
+t ask:deploy 'glab ci run -b main'
+t allow 'glab ci status'
+t deny:pr-draft 'git push -o merge_request.create origin feature'
+t allow 'git push -o merge_request.create -o merge_request.draft origin feature'
+t allow 'git push --push-option=merge_request.create --push-option=merge_request.draft origin feature'
+t ask:merge 'git push -o merge_request.auto_merge origin feature'
+t allow 'git push -o ci.skip origin feature'
+
+# Settings of one repository
+git -C "$repo" config ithaca.mergeMethod squash
+t ask:merge 'gh pr merge 3 --squash'
+t ask:merge 'gh pr merge 3 -s'
+t deny:merge-method 'gh pr merge 3 --merge'
+t deny:merge-method 'gh pr merge 3 --rebase'
+t allow 'gh pr merge 3 --disable-auto'
+t ask:merge 'gh api -X PUT repos/o/r/pulls/3/merge -f merge_method=squash'
+t deny:merge-method 'gh api -X PUT repos/o/r/pulls/3/merge'
+t ask:merge 'glab mr merge 3 --squash'
+t deny:merge-method 'glab mr merge 3'
+t ask:merge 'glab api -X PUT projects/1/merge_requests/3/merge -f squash=true'
+t ask:merge 'az repos pr update --id 3 --status completed --squash true'
+t deny:merge-method 'az repos pr update --id 3 --status completed'
+git -C "$repo" config --unset ithaca.mergeMethod
+git -C "$repo" config ithaca.prLimit 20
+t allow 'gh pr create -d -t x -b "Twenty characters..."'
+t deny:pr-length 'gh pr create -d -t x -b "More than twenty characters"'
+t deny:pr-length 'az repos pr create --draft --title x --description "eleven char" "eleven char"'
+t deny:pr-length 'glab mr create --draft -t x -d "More than twenty characters"'
+t allow 'gh pr create --draft --title x --body-file body.md --label long-label-name'
+t allow 'git commit -m "A commit message may be as long as it likes"'
+git -C "$repo" config --unset ithaca.prLimit
+git -C "$repo" config ithaca.pr open
+t allow 'gh pr create -t x -b y'
+t allow 'glab mr create -t x -d y'
+t allow 'gh pr ready 3'
+t ask:merge 'gh pr merge 3 --squash'
+git -C "$repo" config --unset ithaca.pr
+
 # MCP tools
 m deny:pr-draft mcp__github__create_pull_request '{"title":"x","body":"y"}'
 m allow mcp__github__create_pull_request '{"title":"x","body":"y","draft":true}'
@@ -261,6 +322,26 @@ report 2 $? "awk fails"
 start="$(CLAUDE_PROJECT_DIR="$repo" "$BASH" "$root/scripts/session-start.sh")"
 case "$start" in *"drafts only. Request a review from someone."*) r=ok ;; *) r="$start" ;; esac
 report ok "$r" "session start names the mode and the reviewer"
+started() { CLAUDE_PROJECT_DIR="$1" "$BASH" "$root/scripts/session-start.sh"; }
+has() { # <want yes|no> <text> <part> <what>
+  case "$2" in *"$3"*) report "$1" yes "$4" ;; *) report "$1" no "$4" ;; esac
+}
+mkdir -p "$repo/.scratch"
+echo "Only dev is ours." >"$repo/.scratch/project.md"
+has yes "$(started "$repo")" "Only dev is ours." "session start prints the project's rules"
+git -C "$repo" worktree add -q "$work/tree" -b tree
+has yes "$(started "$work/tree")" "Only dev is ours." "a worktree gets the main checkout's rules"
+git -C "$other" config ithaca.project "$repo/.scratch/project.md"
+has yes "$(started "$other")" "Only dev is ours." "a second repository names the project's file"
+git -C "$repo" config ithaca.mergeMethod squash
+git -C "$repo" config ithaca.prLimit 4000
+has yes "$(started "$repo")" "Merges here use squash." "session start names the merge method"
+has yes "$(started "$repo")" "at most 4000 characters" "session start names the limit"
+printf '%07000d' 0 >"$repo/.scratch/project.md"
+has yes "$(started "$repo")" "The file goes on" "a long file is cut, and says so"
+git -C "$repo" add -f .scratch/project.md
+has no "$(started "$repo")" "Rules of this project" "a committed project file is passed over"
+git -C "$repo" rm -q --cached .scratch/project.md
 report session-start "$(tail -1 "$CLAUDE_PLUGIN_DATA/hooks.log" | cut -f2)" "session start is logged"
 
 # The public check

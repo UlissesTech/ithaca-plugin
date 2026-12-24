@@ -13,6 +13,7 @@ log_line session-start "pr=$mode" "$dir"
 echo "Ithaca rules for this session:"
 case "$mode" in
   ask) echo "- Open pull requests as drafts only, and expect a question before each one.${who:+ Request a review from $who.}" ;;
+  open) echo "- Pull requests may be opened ready for review.${who:+ Request a review from $who.}" ;;
   push) echo "- Push branches, but open no pull request in this repository." ;;
   none) echo "- Push nothing and open no pull request in this repository." ;;
   *) echo "- Open pull requests as drafts only.${who:+ Request a review from $who.}" ;;
@@ -27,5 +28,20 @@ cat <<RULES
 - Never delete a worktree with uncommitted changes.
 - Ticket boards live in .scratch/ (skill: ithaca:boards).
 RULES
+base="$(base_branch "$dir")"
+method="$(git -C "$dir" config --get ithaca.mergeMethod 2>/dev/null)"
+limit="$(git -C "$dir" config --type=int --get ithaca.prLimit 2>/dev/null)"
+[ -z "$base" ] || echo "- The base branch here is $base."
+[ -z "$method" ] || echo "- Merges here use $method."
+[ -z "$limit" ] || echo "- A pull request description here holds at most $limit characters."
 command -v jq >/dev/null 2>&1 || echo "- jq is missing on this machine: the guard refuses git and pull request commands until it is installed."
+
+project="$(project_file "$dir")"
+if [ -n "$project" ]; then
+  echo
+  echo "Rules of this project, from $project. They add to the rules above and loosen none of them:"
+  echo
+  head -c 6000 "$project"
+  [ "$(wc -c <"$project")" -le 6000 ] || printf '\n\n(The file goes on. Read the rest of it before you start.)\n'
+fi
 exit 0

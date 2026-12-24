@@ -8,7 +8,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)" || exit 2
 
 input="$(cat)"
 if ! command -v jq >/dev/null 2>&1; then
-  if printf '%s' "$input" | grep -qE 'git|gh |az |merge|pull_request'; then
+  if printf '%s' "$input" | grep -qE 'git|gh |glab |az |merge|pull_request'; then
     echo "ithaca: jq is not installed, so this command can't be checked. Install jq first." >&2
     exit 2
   fi
@@ -47,6 +47,15 @@ check_text() { # <what> <text>
   if printf '%s\n' "$2" | has_secret; then
     deny secret "the $1 holds something that looks like a secret. Remove the value and say where it is kept."
   fi
+  [ "$1" != "pull request text" ] || check_length "$2"
+}
+
+# ithaca.prLimit: how long a description may be, where the forge cuts or refuses.
+check_length() {
+  local limit
+  limit="$(git -C "$dir" config --type=int --get ithaca.prLimit 2>/dev/null)" || return
+  [ "${#1}" -le "$limit" ] ||
+    deny pr-length "the pull request text has ${#1} characters and this repository takes $limit. Shorten it."
 }
 
 # has_secret_file reads paths, one per line, on stdin.
@@ -64,19 +73,20 @@ check_file() { # <what> <path>
   if [ "$2" != - ] && [ -f "$path" ] && [ -r "$path" ]; then
     check_text "$1" "$(cat "$path")"
   fi
-  check_text "$1" "$command_text"
+  # The whole command is longer than the text in it, so its length says nothing.
+  check_text "$1, or the command that writes it," "$command_text"
 }
 
 need_draft() { # <is it a draft: 1 or 0> <reviewers named>
   local mode who
   mode="$(pr_mode "$dir")"
   case "$mode" in
-    draft) ;;
+    draft | open) ;;
     ask) ask pr-create "this repository asks before a pull request is opened. Approve to open this draft." ;;
     push | none) deny pr-mode "this repository takes no pull requests (mode: $mode). Leave the work on its branch and report it." ;;
-    *) deny pr-mode "unknown pull request mode \"$mode\". Use draft, ask, push or none." ;;
+    *) deny pr-mode "unknown pull request mode \"$mode\". Use draft, open, ask, push or none." ;;
   esac
-  [ "$1" = 1 ] || deny pr-draft "pull requests are opened as drafts only. Add the draft flag."
+  [ "$1" = 1 ] || [ "$mode" = open ] || deny pr-draft "pull requests are opened as drafts only. Add the draft flag."
   who="$(reviewer "$dir")"
   if [ -n "$who" ] && [ "$2" != "-" ]; then
     case ",$2," in
@@ -94,6 +104,16 @@ ask_merge() {
     return
   fi
   ask merge "this merges a pull request. Approve only if you asked for this merge."
+}
+# check_method <squash|merge|rebase>: ithaca.mergeMethod names the one to use.
+check_method() {
+  local want
+  want="$(git -C "$dir" config --get ithaca.mergeMethod 2>/dev/null)" || return
+  [ "$1" = "$want" ] || deny merge-method "this repository merges with $want, and this command would use $1. Change the command."
+}
+ask_ready() {
+  [ "$(pr_mode "$dir")" = open ] ||
+    ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it."
 }
 deny_bypass() { deny merge-bypass "this merges past the branch rules. Report what blocks the merge instead."; }
 deny_force() { deny force-push "remote branches are never rewritten. Bring the base in with a merge and push normally."; }
@@ -245,7 +265,7 @@ $added_files"
 }
 
 git_push() {
-  local mode remote="" refs="" ref dst
+  local mode remote="" refs="" ref dst option create="" draft=0
   mode="$(pr_mode "$dir")"
   [ "$mode" != none ] || deny push-mode "this repository pushes nothing (mode: none). Leave the work on its local branch and report it."
   while [ $# -gt 0 ]; do
@@ -254,7 +274,22 @@ git_push() {
       --no-verify) deny skip-hooks "push hooks are never skipped. Fix what the hook reports." ;;
       --delete | --prune) ask delete-branch "this deletes a remote branch. Approve only if you asked for it." ;;
       --all | --branches) ask push-base "this pushes every branch, the base branch included. Approve only if you asked for it." ;;
-      --repo | --receive-pack | --exec | --push-option | -o) shift ;;
+      --repo | --receive-pack | --exec) shift ;;
+      --push-option | -o | --push-option=* | -o*)
+        case "$1" in
+          --push-option | -o) option="$2"; shift ;;
+          --*) option="${1#*=}" ;;
+          *) option="${1#-o}" ;;
+        esac
+        # GitLab opens and merges a merge request from these.
+        case "$option" in
+          merge_request.create) create=1 ;;
+          merge_request.draft | merge_request.title=[Dd]raft:*) draft=1 ;;
+          merge_request.auto_merge | merge_request.merge_when_pipeline_succeeds) ask_merge ;;
+        esac
+        case "$option" in
+          merge_request.title=* | merge_request.description=*) check_text "pull request text" "${option#*=}" ;;
+        esac ;;
       --*) ;;
       -*)
         case "$1" in *f*) deny_force ;; esac
@@ -264,6 +299,7 @@ git_push() {
     esac
     [ $# -gt 0 ] && shift
   done
+  [ -z "$create" ] || need_draft "$draft" -
   [ -n "$refs" ] || refs="HEAD"
   set -f
   for ref in $refs; do
@@ -291,7 +327,7 @@ git_merge() {
   fi
 }
 
-# --- GitHub and Azure DevOps --------------------------------------------------
+# --- GitHub, GitLab and Azure DevOps --------------------------------------------------
 
 check_gh() {
   while [ $# -gt 0 ]; do
@@ -307,11 +343,17 @@ check_gh() {
         merge)
           case " $* " in *" --admin "*) deny_bypass ;; esac
           gh_merge_text "$@"
+          case " $* " in
+            *" --disable-auto "*) return ;;
+            *" --squash "* | *" -s "*) check_method squash ;;
+            *" --rebase "* | *" -r "*) check_method rebase ;;
+            *) check_method merge ;;
+          esac
           ask_merge ;;
         ready)
           case " $* " in
             *" --undo "*) ;;
-            *) ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it." ;;
+            *) ask_ready ;;
           esac ;;
       esac ;;
     api) shift; gh_api "$@" ;;
@@ -368,7 +410,7 @@ gh_text() {
 }
 
 gh_api() {
-  local path="" method="" fields="" draft=0 force=0 value
+  local path="" method="" fields="" draft=0 force=0 merge_with=merge value
   while [ $# -gt 0 ]; do
     case "$1" in
       -X | --method) method="$2"; shift ;;
@@ -380,10 +422,11 @@ gh_api() {
         case "$value" in
           draft=true) draft=1 ;;
           force=true) force=1 ;;
+          merge_method=*) merge_with="${value#*=}" ;;
           body=@* | title=@*) check_file "pull request text" "${value#*=@}" ;;
           body=* | title=* | commit_message=* | commit_title=* | message=*) check_text "text sent to GitHub" "${value#*=}" ;;
           query=*mergePullRequest* | query=*enablePullRequestAutoMerge* | query=*mergeBranch*) ask_merge ;;
-          query=*markPullRequestReadyForReview*) ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it." ;;
+          query=*markPullRequestReadyForReview*) ask_ready ;;
         esac ;;
       --input)
         # A JSON body: what matters is read from it when the file is there.
@@ -402,13 +445,116 @@ gh_api() {
   [ "$method" != GET ] || return
   path="${path%%\?*}"
   case "$path" in
-    */pulls/*/merge | */merges | */auto_merge) ask_merge ;;
-    */ready_for_review) ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it." ;;
+    */pulls/*/merge | */auto_merge) check_method "$merge_with"; ask_merge ;;
+    */merges) ask_merge ;;
+    */ready_for_review) ask_ready ;;
     */pulls) need_draft "$draft" - ;;
     */git/refs/*)
       [ "$force" = 0 ] || deny_force
       ask move-branch "this moves or deletes a remote branch. Approve only if you asked for it." ;;
     */dispatches | */deployments) ask_deploy "GitHub API" ;;
+  esac
+}
+
+check_glab() {
+  while [ $# -gt 0 ]; do
+    case "$1" in -R | --repo) shift 2 || return ;; -*) shift ;; *) break ;; esac
+  done
+  local area="$1" verb="$2"
+  case "$area" in
+    mr)
+      shift 2 || return
+      case "$verb" in
+        create | new) glab_text "$@"; need_draft "$is_draft" "$reviewers" ;;
+        update | note | comment) glab_text "$@" ;;
+        merge | accept)
+          glab_text "$@"
+          case " $* " in
+            *" --squash "* | *" -s "*) check_method squash ;;
+            *" --rebase "* | *" -r "*) check_method rebase ;;
+            *) check_method merge ;;
+          esac
+          ask_merge ;;
+      esac ;;
+    api) shift; glab_api "$@" ;;
+    ci | pipe | pipeline)
+      case "$verb" in run | run-trig | trigger | retry) ask_deploy "glab ci $verb" ;; esac ;;
+  esac
+}
+
+# Checks the text of a glab mr command; sets is_draft and reviewers. Its short
+# flags aren't gh's: -d is the description here, and -r takes it out of draft.
+glab_text() {
+  local merging=""
+  case "$verb" in merge | accept) merging=1 ;; esac
+  is_draft=0 reviewers=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --draft | --wip | --draft=true | --wip=true) is_draft=1 ;;
+      --ready | --ready=true | --draft=false | --wip=false) [ "$verb" != update ] || ask_ready ;;
+      -r) [ "$verb" != update ] || ask_ready ;;
+      --auto-merge | --auto-merge=true) [ -n "$merging" ] || ask_merge ;;
+      -t | --title | --title=*)
+        local title="$2"
+        case "$1" in --title=*) title="${1#*=}" ;; *) shift ;; esac
+        case "$title" in [Dd]raft:* | "[Draft]"* | "(Draft)"*) is_draft=1 ;; esac
+        check_text "pull request text" "$title" ;;
+      -d)
+        # With merge this deletes the source branch and takes no value.
+        [ -n "$merging" ] || { check_text "pull request text" "$2"; shift; } ;;
+      --description) check_text "pull request text" "$2"; shift ;;
+      --description=*) check_text "pull request text" "${1#*=}" ;;
+      --description-file) check_file "pull request text" "$2"; shift ;;
+      --description-file=*) check_file "pull request text" "${1#*=}" ;;
+      -m | --message | --squash-message)
+        # With create and update -m is the milestone.
+        case "$1$verb" in -mcreate | -mnew | -mupdate) ;; *) check_text "merge commit message or comment" "$2" ;; esac
+        shift ;;
+      --message=* | --squash-message=*) check_text "merge commit message or comment" "${1#*=}" ;;
+      --reviewer) reviewers="$reviewers,$2"; shift ;;
+      --reviewer=*) reviewers="$reviewers,${1#*=}" ;;
+      -a | --assignee | -b | --target-branch | -H | --head | -i | --related-issue | -l | --label | --milestone | --source-branch | --template | --sha | -R | --repo) shift ;;
+    esac
+    [ $# -gt 0 ] && shift
+  done
+}
+
+glab_api() {
+  local path="" method="" fields="" draft=0 merge_with=merge value
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -X | --method) method="$2"; shift ;;
+      --method=*) method="${1#*=}" ;;
+      -X*) method="${1#-X}" ;;
+      -f | -F | --field | --raw-field)
+        fields=1
+        value="$2"; shift
+        case "$value" in
+          title=[Dd]raft:*) draft=1 ;;
+          squash=true) merge_with=squash ;;
+          query=*mergeRequestAccept*) ask_merge ;;
+          query=*mergeRequestSetDraft*) ask_ready ;;
+        esac
+        case "$value" in
+          description=@* | body=@*) check_file "pull request text" "${value#*=@}" ;;
+          title=* | description=* | body=* | *commit_message=*) check_text "pull request text" "${value#*=}" ;;
+        esac ;;
+      --input) fields=1; check_file "pull request text" "$2"; shift ;;
+      -H | --header | --hostname | --jq | --output | --placeholder | --form) shift ;;
+      -*) ;;
+      *) [ -n "$path" ] || path="$1" ;;
+    esac
+    [ $# -gt 0 ] && shift
+  done
+  [ -n "$method" ] || { [ -n "$fields" ] && method=POST || method=GET; }
+  method="$(printf '%s' "$method" | tr '[:lower:]' '[:upper:]')"
+  [ "$method" != GET ] || return
+  path="${path%%\?*}"
+  case "$path" in
+    */merge_requests/*/merge) check_method "$merge_with"; ask_merge ;;
+    */merge_requests) need_draft "$draft" - ;;
+    */pipeline | */jobs/*/play | */deployments) ask_deploy "GitLab API" ;;
+    */repository/branches/*) [ "$method" != DELETE ] || ask delete-branch "this deletes a remote branch. Approve only if you asked for it." ;;
   esac
 }
 
@@ -483,7 +629,7 @@ check_gcloud() {
 }
 
 check_az() {
-  local draft=0 who=""
+  local draft=0 who="" text="" merge_with=merge completes=""
   case "$1 $2 $3" in
     "repos pr create") ;;
     "repos pr update") ;;
@@ -496,12 +642,13 @@ check_az() {
     case "$1" in
       --draft)
         case "$2" in
-          false) [ "$verb" = create ] || ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it." ;;
+          false) [ "$verb" = create ] || ask_ready ;;
           *) draft=1 ;;
         esac ;;
       --bypass-policy) [ "$2" = false ] || deny_bypass ;;
-      --auto-complete) [ "$2" = false ] || ask_merge ;;
-      --status) [ "$2" != completed ] || ask_merge ;;
+      --auto-complete) [ "$2" = false ] || completes=1 ;;
+      --status) [ "$2" != completed ] || completes=1 ;;
+      --squash) [ "$2" = false ] || merge_with=squash ;;
       --title | --merge-commit-message) check_text "pull request text" "$2" ;;
       --reviewers | --required-reviewers | --optional-reviewers | --description | -d)
         # These take several values.
@@ -509,7 +656,7 @@ check_az() {
         while [ $# -gt 1 ]; do
           case "$2" in -*) break ;; esac
           case "$flag" in
-            --description | -d) check_text "pull request text" "$2" ;;
+            --description | -d) text="$text${text:+$newline}$2" ;;
             *) who="$who,$2" ;;
           esac
           shift
@@ -517,6 +664,12 @@ check_az() {
     esac
     shift
   done
+  [ -z "$text" ] || check_text "pull request text" "$text"
+  if [ -n "$completes" ]; then
+    # az knows squash or a merge commit; the branch policy decides the rest.
+    [ "$(git -C "$dir" config --get ithaca.mergeMethod 2>/dev/null)" = rebase ] || check_method "$merge_with"
+    ask_merge
+  fi
   [ "$verb" != create ] || need_draft "$draft" "$who"
 }
 
@@ -554,6 +707,7 @@ check_command() {
     cd | pushd) [ $# -gt 0 ] && [ -d "$(in_dir "$1")" ] && dir="$(in_dir "$1")" ;;
     git) local before="$dir"; check_git "$@"; dir="$before" ;;
     gh) check_gh "$@" ;;
+    glab) check_glab "$@" ;;
     az) check_az "$@" ;;
     aws) check_aws "$@" ;;
     gcloud) check_gcloud "$@" ;;
@@ -667,7 +821,7 @@ check_mcp() {
       need_draft "$draft" - ;;
     *update_pull_request)
       if printf '%s' "$input" | jq -e '.tool_input.draft == false' >/dev/null 2>&1; then
-        ask pr-ready "this takes a pull request out of draft. Approve only if you asked for it."
+        ask_ready
       fi ;;
     *merge_pull_request | *enable_pr_auto_merge) ask_merge ;;
   esac

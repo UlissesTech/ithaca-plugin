@@ -43,6 +43,21 @@ is_base() {
   fi
 }
 
+# The project's rules: the file ithaca.project names, or .scratch/project.md in
+# the main checkout. One that is committed came with the repository and isn't
+# the developer's, so it is passed over.
+project_file() {
+  local file main
+  file="$(git -C "$1" config --type=path --get ithaca.project 2>/dev/null)" || file=""
+  if [ -z "$file" ]; then
+    main="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+    main="${main%/.git}"
+    file="$main/.scratch/project.md"
+    ! git -C "$main" ls-files --error-unmatch .scratch/project.md >/dev/null 2>&1 || return 0
+  fi
+  [ ! -f "$file" ] || printf '%s' "$file"
+}
+
 # Each has_* reads text on stdin and succeeds when it finds what it names.
 has_attribution() {
   grep -qiE '^[[:space:]]*(co-authored-by|claude-session)[[:space:]]*:|generated (with|by) .{0,3}(claude|cursor|copilot|codex|ai([^[:alnum:]]|$))|made with cursor|claude\.ai/code/session'
