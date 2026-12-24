@@ -65,4 +65,4 @@ Report what changed and what needs me, in a few lines.
 
 ## This project
 
-<How it ships and who validates it. The forge and command-line tool, if unusual. The merge style, if not the repository's default. Limits such as 4000 characters in an Azure DevOps description.>
+<What only the coordinator needs. How it ships, who validates it and other rules for the threads belong in the project file, which every session loads: run `/ithaca:project` on the machine.>
