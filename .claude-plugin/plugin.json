@@ -2,7 +2,7 @@
   "name": "ithaca",
   "displayName": "Ithaca",
   "description": "House rules for coding sessions: draft pull requests or none, no attribution lines, and no force-push, and no merge or deploy without the developer's approval. Adds settings and rules per project, ticket boards kept in .scratch/, a planning skill and a reviewer.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": {
     "name": "UlissesTech",
     "url": "https://github.com/UlissesTech"
