@@ -82,6 +82,8 @@ What can't be checked by a hook goes in a project file: environments, how a chan
 
 `/ithaca:project` asks the questions and writes both the settings and the file. Run it again to change one. `templates/project.md` is the shape of the file.
 
+On a machine without Claude Projects, the file also tells the project's main session how to work: it offers one Claude Desktop session per ticket you name, each in its own worktree, and follows them.
+
 A project file that is committed to the repository is ignored, so a cloned repository can't bring its own rules.
 
 `templates/project-instructions.md` is a starting text for a Claude Project's instructions. The plugin doesn't load it.
